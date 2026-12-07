@@ -20,3 +20,13 @@ No build step or backend required:
 2. Fill in your details (or click **Load John Doe Sample** to explore).
 3. Click **Export PDF** (uncheck *Headers and footers* in the print dialog) or **DOCX**.
 
+## Import or Update an Existing Resume with Any AI
+
+Have an existing PDF/Word resume, or want ChatGPT / Claude / Gemini to update or tailor your resume?
+
+1. Click **IMPORT / AI** in the top bar (or **SAVE JSON** to download a backup anytime).
+2. Click **COPY AI PROMPT** inside the modal.
+3. Paste the prompt into ChatGPT, Claude, or Gemini along with your existing resume (or click **COPY MY JSON** + describe the updates/job posting you want to tailor for).
+4. Paste the JSON the AI returns back into the **IMPORT / AI** modal (markdown ````json` fences are stripped automatically) and click **LOAD PASTED JSON**.
+
+
