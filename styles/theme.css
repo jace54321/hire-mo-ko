@@ -1,0 +1,273 @@
+:root,
+[data-theme="dark"] {
+  /* Surfaces */
+  --bg-canvas: #000000;
+  --bg-panel: #0D0D0D;
+  --bg-input: #141414;
+  --dot-color: #262626;
+  --border-hairline: #262626;
+  --border-focus: #FFFFFF;
+
+  /* Accents */
+  --accent-signal: #D71921;
+  --accent-invert-bg: #FFFFFF;
+  --accent-invert-fg: #000000;
+
+  /* Typography */
+  --text-primary: #FFFFFF;
+  --text-secondary: #8E8E93;
+  --font-dot: 'Ndot-57', 'Doto', 'Silkscreen', monospace;
+  --font-ui: 'Inter', -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+
+  /* Resume Sheet Variables */
+  --resume-font-family: 'EB Garamond', 'Times New Roman', Georgia, serif;
+  --resume-font-size: 10.5pt;
+  --resume-line-height: 1.24;
+  --resume-margin-x: 0.58in;
+  --resume-margin-y: 0.48in;
+  --resume-section-gap: 9pt;
+  --resume-entry-gap: 6pt;
+  --resume-paper-width: 8.5in;
+  --resume-paper-height: 11in;
+}
+
+[data-theme="light"] {
+  /* Surfaces */
+  --bg-canvas: #F4F4F4;
+  --bg-panel: #FFFFFF;
+  --bg-input: #EBEBEB;
+  --dot-color: #D4D4D4;
+  --border-hairline: #DCDCDC;
+  --border-focus: #000000;
+
+  /* Accents */
+  --accent-signal: #D71921;
+  --accent-invert-bg: #000000;
+  --accent-invert-fg: #FFFFFF;
+
+  /* Typography */
+  --text-primary: #000000;
+  --text-secondary: #636366;
+}
+
+.workspace-canvas {
+  background-color: var(--bg-canvas);
+  background-image: radial-gradient(var(--dot-color) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+body {
+  font-family: var(--font-ui);
+  color: var(--text-primary);
+  margin: 0;
+  padding: 0;
+  letter-spacing: -0.01em;
+}
+
+/* Typography Roles */
+.font-dot {
+  font-family: var(--font-dot);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.font-telemetry {
+  font-family: var(--font-mono);
+}
+
+/* Hardware-Industrial Monochrome Surfaces (Zero soft shadows) */
+.nos-panel {
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-hairline);
+}
+.nos-card {
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-hairline);
+  border-radius: 6px;
+}
+.nos-subcard {
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-hairline);
+  border-radius: 5px;
+}
+.nos-divider {
+  border-color: var(--border-hairline);
+  border-style: dashed;
+}
+.nos-pill-group {
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-hairline);
+  border-radius: 9999px;
+}
+.nos-btn {
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-primary);
+  border-radius: 9999px;
+  transition: border-color 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+}
+.nos-btn:hover:not(:disabled) {
+  border-color: var(--border-focus);
+}
+.nos-btn-ghost {
+  background-color: transparent;
+  border: 1px solid transparent;
+  color: var(--text-secondary);
+  border-radius: 9999px;
+  transition: color 0.12s ease, border-color 0.12s ease;
+}
+.nos-btn-ghost:hover:not(:disabled) {
+  color: var(--text-primary);
+  border-color: var(--border-hairline);
+}
+.nos-btn-active {
+  background-color: var(--accent-invert-bg);
+  color: var(--accent-invert-fg);
+  border: 1px solid var(--accent-invert-bg);
+  border-radius: 9999px;
+}
+.nos-btn-signal {
+  background-color: var(--accent-signal);
+  color: #FFFFFF;
+  border: 1px solid var(--accent-signal);
+  border-radius: 9999px;
+  transition: filter 0.12s ease;
+}
+.nos-btn-signal:hover {
+  filter: brightness(1.1);
+}
+
+.nos-input {
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-primary);
+  border-radius: 5px;
+  font-family: var(--font-ui);
+  transition: border-color 0.12s ease;
+}
+.nos-input::placeholder {
+  color: var(--text-secondary);
+  opacity: 0.75;
+}
+.nos-input:focus {
+  outline: none;
+  border-color: var(--border-focus);
+}
+.nos-input option {
+  background-color: var(--bg-panel);
+  color: var(--text-primary);
+}
+
+.nos-text {
+  color: var(--text-primary);
+}
+.nos-muted {
+  color: var(--text-secondary);
+}
+.nos-dot-signal {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background-color: var(--accent-signal);
+  display: inline-block;
+  flex-shrink: 0;
+}
+.nos-dot-muted {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background-color: var(--text-secondary);
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.nos-modal-backdrop {
+  background: rgba(0, 0, 0, 0.72);
+}
+[data-theme="light"] .nos-modal-backdrop {
+  background: rgba(0, 0, 0, 0.42);
+}
+.nos-modal {
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-hairline);
+  border-radius: 6px;
+}
+
+.nos-alert-signal {
+  background-color: rgba(215, 25, 33, 0.08);
+  border: 1px solid rgba(215, 25, 33, 0.45);
+  border-radius: 6px;
+}
+[data-theme="light"] .nos-alert-signal {
+  background-color: rgba(215, 25, 33, 0.06);
+  border-color: rgba(215, 25, 33, 0.4);
+}
+
+.harvard-header-photo-layout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14pt;
+  text-align: left;
+}
+.harvard-resume-photo {
+  object-fit: cover;
+  object-position: center;
+  display: block;
+  flex-shrink: 0;
+  background-color: #ffffff;
+}
+
+.nos-range {
+  accent-color: var(--text-primary);
+}
+.nos-check {
+  accent-color: var(--accent-invert-bg);
+}
+
+/* Show inline bullet tools cleanly only when editing inside that bullets block */
+.bullets-block .bullet-focus-tools {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+.bullets-block:focus-within .bullet-focus-tools,
+.bullets-block:hover .bullet-focus-tools {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Custom Scrollbar for Editor & Preview */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-hairline);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-secondary);
+}
+
+/* First-Time Spotlight Guided Tour */
+.tour-spotlight {
+  position: fixed;
+  pointer-events: none;
+  border: 1.5px solid var(--accent-signal);
+  border-radius: 6px;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.76);
+  transition: top 0.2s ease, left 0.2s ease, width 0.2s ease, height 0.2s ease;
+  z-index: 60;
+}
+[data-theme="light"] .tour-spotlight {
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.48);
+}
+.tour-card {
+  position: fixed;
+  z-index: 61;
+  transition: top 0.2s ease, left 0.2s ease;
+}

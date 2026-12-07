@@ -1,0 +1,227 @@
+/* Harvard Resume Sheet Styling (Always crisp #FFFFFF paper framed by 1px hairline border) */
+.resume-sheet {
+  width: var(--resume-paper-width);
+  min-height: var(--resume-paper-height);
+  background: #ffffff;
+  color: #000000;
+  font-family: var(--resume-font-family);
+  font-size: var(--resume-font-size);
+  line-height: var(--resume-line-height);
+  padding: var(--resume-margin-y) var(--resume-margin-x);
+  box-sizing: border-box;
+  border: 1px solid var(--border-hairline);
+  position: relative;
+  transition: padding 0.15s ease, font-size 0.15s ease, width 0.15s ease;
+}
+
+/* Muted placeholder ghost text on sheet when inputs are empty (screen only) */
+.ghost-hint {
+  color: #8e8e93;
+}
+
+/* Links inside resume keep classic black look while staying clickable in PDF */
+.resume-link {
+  color: inherit;
+  text-decoration: none;
+}
+.resume-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Interactive Hover & Selection Outlines on Resume Preview (Monochrome + Signal Red) */
+.preview-selectable {
+  position: relative;
+  border-radius: 2px;
+  transition: background-color 0.12s ease, box-shadow 0.12s ease;
+  cursor: pointer;
+}
+.preview-selectable:hover {
+  background-color: rgba(0, 0, 0, 0.035);
+  box-shadow: 0 0 0 1px #000000;
+}
+.preview-selectable.is-selected {
+  background-color: rgba(215, 25, 33, 0.05);
+  box-shadow: 0 0 0 1.5px #D71921;
+}
+
+/* Inline Editing on Sheet */
+[data-inline-editing="true"] {
+  outline: 1.5px solid #D71921 !important;
+  outline-offset: 2px;
+  background-color: #F4F4F4 !important;
+  border-radius: 2px;
+  cursor: text !important;
+  min-width: 24px;
+}
+
+/* Harvard Section Headings */
+.harvard-section {
+  margin-top: var(--resume-section-gap);
+}
+.harvard-section-title {
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 1.05em;
+  border-bottom: 1px solid #000000;
+  padding-bottom: 1.5pt;
+  margin-bottom: 4.5pt;
+  color: #000000;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+.harvard-entry {
+  margin-bottom: var(--resume-entry-gap);
+  padding: 1pt 2pt;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.harvard-entry:last-child {
+  margin-bottom: 0;
+}
+
+.harvard-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12pt;
+}
+
+.harvard-bullets {
+  margin: 2pt 0 0 0;
+  padding-left: 14pt;
+  list-style-type: disc;
+}
+.harvard-bullets li {
+  margin-bottom: 1.5pt;
+  padding-left: 1pt;
+}
+.harvard-bullets li:last-child {
+  margin-bottom: 0;
+}
+.harvard-bullets.is-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 18pt;
+  row-gap: 1.5pt;
+}
+.harvard-bullets.is-two-col li {
+  margin-bottom: 0;
+}
+
+.harvard-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 16pt;
+  row-gap: 2pt;
+}
+
+/* 1-Page Overflow Visual Guide (Screen Only) */
+.page-limit-marker {
+  position: absolute;
+  top: var(--resume-paper-height);
+  left: 0;
+  right: 0;
+  border-top: 1.5px dashed var(--accent-signal);
+  pointer-events: none;
+  display: flex;
+  justify-content: flex-end;
+  padding-right: 8px;
+  z-index: 20;
+}
+.page-limit-badge {
+  background: var(--accent-signal);
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 0 0 4px 4px;
+}
+
+/* Drag & Drop Visual Indicators */
+.drag-over-top {
+  box-shadow: inset 0 2px 0 0 var(--border-focus);
+}
+.drag-over-bottom {
+  box-shadow: inset 0 -2px 0 0 var(--border-focus);
+}
+.is-dragging {
+  opacity: 0.45;
+}
+
+/* Auto-growing bullet textarea */
+.bullet-textarea {
+  overflow: hidden;
+  resize: none;
+  min-height: 26px;
+}
+
+/* PRINT / PDF EXPORT STYLES - Real page margins on all pages */
+@media print {
+  html, body {
+    background: #ffffff !important;
+    background-image: none !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  main {
+    display: block !important;
+    overflow: visible !important;
+    height: auto !important;
+    padding: 0 !important;
+  }
+  #preview-pane,
+  #preview-viewport {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    height: auto !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+    overflow: visible !important;
+  }
+  #preview-scale-sizer {
+    width: auto !important;
+    height: auto !important;
+    margin: 0 !important;
+  }
+  #preview-scale-wrapper {
+    transform: none !important;
+    width: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .resume-sheet {
+    border: none !important;
+    box-shadow: none !important;
+    margin: 0 !important;
+    width: 100% !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .ghost-hint {
+    display: none !important;
+  }
+  .preview-selectable,
+  .preview-selectable:hover,
+  .preview-selectable.is-selected {
+    background-color: transparent !important;
+    box-shadow: none !important;
+  }
+  .page-limit-marker {
+    display: none !important;
+  }
+}
