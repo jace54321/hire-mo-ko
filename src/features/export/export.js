@@ -53,6 +53,15 @@ export function parseInlinePdfRuns(text, extraBold = false, extraItalic = false)
   return tokens;
 }
 
+export function toPdfSafeText(str) {
+  return String(str ?? '')
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/\u2022/g, '\u00B7')
+    .replace(/\u00A0/g, ' ');
+}
+
 export function buildVectorPdfDoc(JsPDFCtor) {
   const s = appState.resumeData.styles || DEFAULT_STYLES;
   const h = appState.resumeData.header || {};
@@ -60,7 +69,7 @@ export function buildVectorPdfDoc(JsPDFCtor) {
   const doc = new JsPDFCtor({
     orientation: 'portrait',
     unit: 'pt',
-    format: paper.id === 'a4' ? 'a4' : 'letter'
+    format: [Number((paper.widthIn * 72).toFixed(2)), Number((paper.heightIn * 72).toFixed(2))]
   });
 
   const pageW = doc.internal.pageSize.getWidth();
@@ -68,15 +77,24 @@ export function buildVectorPdfDoc(JsPDFCtor) {
   const mX = (s.marginX || 0.58) * 72;
   const mY = (s.marginY || 0.48) * 72;
   const contentW = pageW - 2 * mX;
-  const basePt = s.fontSize || 10.5;
+  const rawFontFamily = s.fontFamily || '';
+  const pdfFontFamily = /sans-serif|calibri|arial|helvetica|lato|roboto|verdana|inter/i.test(rawFontFamily) ? 'helvetica' : 'times';
+  // Built-in PDF Type1 Helvetica/Times are ~5-8% wider than Calibri/Carlito/Lato/EB Garamond;
+  // compensate slightly so line wraps and 1-page density match the live sheet closely.
+  let metricScale = 1.0;
+  if (/calibri|carlito|lato/i.test(rawFontFamily)) metricScale = 0.92;
+  else if (/arial|roboto|inter/i.test(rawFontFamily)) metricScale = 0.95;
+  else if (/garamond/i.test(rawFontFamily)) metricScale = 0.95;
+
+  const basePt = (s.fontSize || 10.5) * metricScale;
   const lineH = s.lineHeight || 1.24;
-  const lineStep = basePt * lineH;
+  const lineStep = (s.fontSize || 10.5) * lineH;
 
   let y = mY;
   doc.setTextColor(0, 0, 0);
   doc.setDrawColor(0, 0, 0);
+  doc.setFillColor(0, 0, 0);
 
-  const pdfFontFamily = /sans-serif|calibri|arial|helvetica|lato|roboto|verdana|inter/i.test(s.fontFamily || '') ? 'helvetica' : 'times';
   const fontStyle = (b, i) => (b && i ? 'bolditalic' : (b ? 'bold' : (i ? 'italic' : 'normal')));
   const setFont = (pt, b = false, i = false) => {
     doc.setFont(pdfFontFamily, fontStyle(b, i));
@@ -89,10 +107,28 @@ export function buildVectorPdfDoc(JsPDFCtor) {
     }
   };
 
+  const getSpaceWidth = (pt, b = false, i = false) => {
+    setFont(pt, b, i);
+    const diff = doc.getTextWidth('a b') - doc.getTextWidth('ab');
+    return diff > 0 ? diff : pt * 0.28;
+  };
+
+  const measureTokenWidth = (text, pt, b = false, i = false) => {
+    setFont(pt, b, i);
+    if (!text) return 0;
+    const trimmed = text.replace(/^ +| +$/g, '');
+    const leadSpaces = text.length - text.replace(/^ +/, '').length;
+    const trailSpaces = text.length - text.replace(/ +$/, '').length;
+    const spW = (leadSpaces || trailSpaces) ? getSpaceWidth(pt, b, i) : 0;
+    if (!trimmed) return text.length * getSpaceWidth(pt, b, i);
+    return doc.getTextWidth(trimmed) + (leadSpaces + trailSpaces) * spW;
+  };
+
   const layoutTokenLines = (runs, maxW, pt) => {
     const words = [];
     runs.forEach(r => {
-      const parts = String(r.t || '').split(/(\s+)/);
+      const safeRun = toPdfSafeText(r.t);
+      const parts = safeRun.split(/(\s+)/);
       parts.forEach(p => {
         if (p) words.push({ t: p, b: r.b, i: r.i, href: r.href });
       });
@@ -101,8 +137,7 @@ export function buildVectorPdfDoc(JsPDFCtor) {
     let cur = [];
     let curW = 0;
     words.forEach(w => {
-      setFont(pt, w.b, w.i);
-      const ww = doc.getTextWidth(w.t);
+      const ww = measureTokenWidth(w.t, pt, w.b, w.i);
       const isSpace = /^\s+$/.test(w.t);
       if (cur.length === 0 && isSpace) return;
       if (cur.length > 0 && !isSpace && curW + ww > maxW) {
@@ -120,22 +155,41 @@ export function buildVectorPdfDoc(JsPDFCtor) {
     return lines;
   };
 
+  const coalesceLineRuns = (lineTokens) => {
+    const merged = [];
+    lineTokens.forEach(tok => {
+      const last = merged[merged.length - 1];
+      if (last && last.b === tok.b && last.i === tok.i && last.href === tok.href) {
+        last.t += tok.t;
+      } else {
+        merged.push({ t: tok.t, b: tok.b, i: tok.i, href: tok.href });
+      }
+    });
+    return merged;
+  };
+
   const drawTokenLines = (lines, xLeft, maxW, pt, step, align = 'left') => {
-    lines.forEach(lineTokens => {
+    lines.forEach(rawTokens => {
       ensureSpace(step);
+      const lineTokens = coalesceLineRuns(rawTokens);
       let totalW = 0;
       lineTokens.forEach(tok => {
-        setFont(pt, tok.b, tok.i);
-        totalW += doc.getTextWidth(tok.t);
+        totalW += measureTokenWidth(tok.t, pt, tok.b, tok.i);
       });
       let cx = align === 'center' ? xLeft + Math.max(0, (maxW - totalW) / 2) : xLeft;
       const baselineY = y + pt * 0.85;
       lineTokens.forEach(tok => {
-        setFont(pt, tok.b, tok.i);
-        const tw = doc.getTextWidth(tok.t);
-        doc.text(tok.t, cx, baselineY);
-        if (tok.href && tw > 0) {
-          doc.link(cx, y, tw, pt * 1.05, { url: tok.href });
+        const tw = measureTokenWidth(tok.t, pt, tok.b, tok.i);
+        const trimmed = tok.t.replace(/^ +| +$/g, '');
+        if (trimmed) {
+          const leadSpaces = tok.t.length - tok.t.replace(/^ +/, '').length;
+          const leadW = leadSpaces ? leadSpaces * getSpaceWidth(pt, tok.b, tok.i) : 0;
+          setFont(pt, tok.b, tok.i);
+          const trimmedW = doc.getTextWidth(trimmed);
+          doc.text(trimmed, cx + leadW, baselineY);
+          if (tok.href && trimmedW > 0) {
+            doc.link(cx + leadW, y, trimmedW, pt * 1.05, { url: tok.href });
+          }
         }
         cx += tw;
       });
@@ -144,51 +198,74 @@ export function buildVectorPdfDoc(JsPDFCtor) {
   };
 
   // 1. Header (+ optional 1x1 / 2x2 Photo)
+  const photoCfg = appHooks.getNormalizedPhoto();
   const photoActive = appHooks.isPhotoActive();
   const photoSpec = appHooks.getPhotoSpec();
   const photoPt = photoSpec.inches * 72;
+  const isStackedContact = photoActive && photoCfg.contactLayout === 'stacked';
   const headerStartY = y;
   const headerTextW = photoActive ? Math.max(180, contentW - photoPt - 14) : contentW;
   const headerAlign = photoActive ? 'left' : 'center';
 
   const namePt = basePt * 1.85;
+  const nameStep = namePt * 1.1;
   const nameLines = layoutTokenLines([{ t: (h.name || 'JOHN DOE').trim(), b: true, i: false, href: '' }], headerTextW, namePt);
-  drawTokenLines(nameLines, mX, headerTextW, namePt, namePt * 1.12, headerAlign);
-  y += 2;
 
   const sep = h.separator || ' • ';
-  const contactRuns = [];
-  const pushContact = (text, href = '') => {
-    if (!text) return;
-    if (contactRuns.length) contactRuns.push({ t: sep, b: false, i: false, href: '' });
-    contactRuns.push({ t: text, b: false, i: false, href });
-  };
-  if ((h.location || '').trim()) pushContact(h.location.trim());
-  if ((h.phone || '').trim()) pushContact(h.phone.trim());
-  if ((h.email || '').trim()) pushContact(h.email.trim(), `mailto:${h.email.trim()}`);
+  const contactItems = [];
+  if ((h.location || '').trim()) contactItems.push({ t: h.location.trim(), b: false, i: false, href: '' });
+  if ((h.phone || '').trim()) contactItems.push({ t: h.phone.trim(), b: false, i: false, href: '' });
+  if ((h.email || '').trim()) contactItems.push({ t: h.email.trim(), b: false, i: false, href: `mailto:${h.email.trim()}` });
   [h.linkedin, h.github, h.website].forEach(raw => {
     const v = (raw || '').trim();
     if (!v) return;
-    pushContact(v.replace(/^https?:\/\//i, '').replace(/\/+$/, ''), normalizeHref(v));
+    contactItems.push({ t: v.replace(/^https?:\/\//i, '').replace(/\/+$/, ''), b: false, i: false, href: normalizeHref(v) });
   });
-  if (contactRuns.length) {
-    const contactPt = basePt * 0.96;
-    const cLines = layoutTokenLines(contactRuns, headerTextW, contactPt);
-    drawTokenLines(cLines, mX, headerTextW, contactPt, contactPt * 1.25, headerAlign);
+
+  const contactPt = basePt * 0.96;
+  const contactStep = contactPt * 1.25;
+  let cLines = [];
+  if (contactItems.length) {
+    if (isStackedContact) {
+      contactItems.forEach(item => {
+        cLines.push(...layoutTokenLines([item], headerTextW, contactPt));
+      });
+    } else {
+      const contactRuns = [];
+      contactItems.forEach((item, idx) => {
+        if (idx > 0) contactRuns.push({ t: sep, b: false, i: false, href: '' });
+        contactRuns.push(item);
+      });
+      cLines = layoutTokenLines(contactRuns, headerTextW, contactPt);
+    }
+  }
+
+  const nameBlockH = nameLines.length * nameStep;
+  const nameContactGap = cLines.length ? (isStackedContact ? 4 : 3) : 0;
+  const contactBlockH = cLines.length * contactStep;
+  const headerTextH = nameBlockH + nameContactGap + contactBlockH;
+  const headerBlockH = photoActive ? Math.max(photoPt, headerTextH) : headerTextH;
+
+  // Match .harvard-header-photo-layout (align-items: center) so name/contact vertically centers beside the ID photo
+  y = photoActive ? headerStartY + Math.max(0, (headerBlockH - headerTextH) / 2) : headerStartY;
+  drawTokenLines(nameLines, mX, headerTextW, namePt, nameStep, headerAlign);
+  if (cLines.length) {
+    y += nameContactGap;
+    drawTokenLines(cLines, mX, headerTextW, contactPt, contactStep, headerAlign);
   }
 
   if (photoActive) {
     const photoX = pageW - mX - photoPt;
-    const photoY = headerStartY;
+    const photoY = headerStartY + Math.max(0, (headerBlockH - photoPt) / 2);
     const imgFmt = /^data:image\/png/i.test(appState.resumeData.photo.dataUrl) ? 'PNG' : 'JPEG';
     doc.addImage(appState.resumeData.photo.dataUrl, imgFmt, photoX, photoY, photoPt, photoPt);
     if (appState.resumeData.photo.border !== false) {
       doc.setLineWidth(0.75);
       doc.rect(photoX, photoY, photoPt, photoPt);
     }
-    y = Math.max(y, photoY + photoPt + 4);
+    y = headerStartY + headerBlockH + 5;
   } else {
-    y += 3;
+    y = headerStartY + headerBlockH + 3;
   }
 
   // 2. Resume Sections
@@ -215,15 +292,19 @@ export function buildVectorPdfDoc(JsPDFCtor) {
 
   const drawBulletList = (bullets, twoCol = false) => {
     if (twoCol) {
-      drawTwoColRows(bullets.map(b => [{ t: '•  ', b: false, i: false, href: '' }, ...parseInlinePdfRuns(b)]));
+      drawTwoColRows(bullets.map(b => [{ t: '-  ', b: false, i: false, href: '' }, ...parseInlinePdfRuns(b)]));
       return;
     }
     bullets.forEach(b => {
       const indent = 14;
       const bLines = layoutTokenLines(parseInlinePdfRuns(b), contentW - indent, basePt);
       ensureSpace(bLines.length * lineStep);
-      setFont(basePt, false, false);
-      doc.text('•', mX + 4, y + basePt * 0.85);
+      if (typeof doc.circle === 'function') {
+        doc.circle(mX + 6, y + basePt * 0.52, 1.35, 'F');
+      } else {
+        setFont(basePt, false, false);
+        doc.text('-', mX + 4, y + basePt * 0.85);
+      }
       drawTokenLines(bLines, mX + indent, contentW - indent, basePt, lineStep, 'left');
       y += 1.5;
     });
@@ -235,7 +316,7 @@ export function buildVectorPdfDoc(JsPDFCtor) {
     const headingPt = basePt * 1.05;
     ensureSpace(headingPt * 2 + lineStep);
     setFont(headingPt, true, false);
-    doc.text((sec.title || 'SECTION').toUpperCase(), mX, y + headingPt * 0.85);
+    doc.text(toPdfSafeText((sec.title || 'SECTION').toUpperCase()), mX, y + headingPt * 0.85);
     y += headingPt * 1.05;
     doc.setLineWidth(0.8);
     doc.line(mX, y, pageW - mX, y);
@@ -267,7 +348,7 @@ export function buildVectorPdfDoc(JsPDFCtor) {
     } else if (sec.template === 'simple-list') {
       const filled = (sec.items || []).filter(it => it.label || it.detail);
       const toRuns = (it) => [
-        ...(it.label ? [{ t: `${it.label}${it.detail ? ' — ' : ''}`, b: true, i: false, href: '' }] : []),
+        ...(it.label ? [{ t: `${it.label}${it.detail ? ' - ' : ''}`, b: true, i: false, href: '' }] : []),
         ...(it.detail ? parseInlinePdfRuns(it.detail) : [])
       ];
       if (sec.columns === 2) {
@@ -280,7 +361,7 @@ export function buildVectorPdfDoc(JsPDFCtor) {
       }
     } else if (sec.template === 'two-column') {
       const items = (sec.items || []).filter(it => it.text || it.meta);
-      const toRuns = (it) => [{ t: `• ${it.text}${it.meta ? ` (${it.meta})` : ''}`, b: false, i: false, href: '' }];
+      const toRuns = (it) => [{ t: `- ${it.text}${it.meta ? ` (${it.meta})` : ''}`, b: false, i: false, href: '' }];
       if (sec.columns === 1) {
         items.forEach(it => {
           drawTokenLines(layoutTokenLines(toRuns(it), contentW, basePt), mX, contentW, basePt, lineStep, 'left');
@@ -297,13 +378,15 @@ export function buildVectorPdfDoc(JsPDFCtor) {
         ensureSpace(lineStep * 2.5);
         const drawSplitRow = (leftText, rightText, bold, italic) => {
           if (!leftText && !rightText) return;
+          const safeLeft = toPdfSafeText(leftText || '');
+          const safeRight = toPdfSafeText(rightText || '');
           setFont(basePt, bold, italic);
-          const rightW = rightText ? doc.getTextWidth(rightText) : 0;
-          const leftMaxW = rightText ? Math.max(120, contentW - rightW - 14) : contentW;
-          const lLines = doc.splitTextToSize(leftText || '', leftMaxW);
+          const rightW = safeRight ? doc.getTextWidth(safeRight) : 0;
+          const leftMaxW = safeRight ? Math.max(120, contentW - rightW - 14) : contentW;
+          const lLines = safeLeft ? doc.splitTextToSize(safeLeft, leftMaxW) : [];
           const baseLineY = y + basePt * 0.85;
-          if (rightText) doc.text(rightText, pageW - mX - rightW, baseLineY);
-          lLines.forEach((ln, idx) => {
+          if (safeRight) doc.text(safeRight, pageW - mX - rightW, baseLineY);
+          lLines.forEach(ln => {
             doc.text(ln, mX, y + basePt * 0.85);
             y += lineStep;
           });
@@ -321,36 +404,151 @@ export function buildVectorPdfDoc(JsPDFCtor) {
   return doc;
 }
 
+let pendingExportPdfDoc = null;
+let pdfPreviewRenderSeq = 0;
+
+function syncPdfModalPaperButtons() {
+  const paper = appHooks.getPaperSpec();
+  const isA4 = paper.id === 'a4';
+  const btnLetter = document.getElementById('pdf-modal-paper-letter');
+  const btnA4 = document.getElementById('pdf-modal-paper-a4');
+  if (btnLetter && btnA4) {
+    btnLetter.className = `px-3 py-1 rounded-full font-medium transition ${!isA4 ? 'nos-btn-active' : 'nos-btn-ghost'}`;
+    btnA4.className = `px-3 py-1 rounded-full font-medium transition ${isA4 ? 'nos-btn-active' : 'nos-btn-ghost'}`;
+  }
+}
+
+export async function refreshPdfExportPreview() {
+  const seq = ++pdfPreviewRenderSeq;
+  const stage = document.getElementById('pdf-export-preview-stage');
+  const pill = document.getElementById('pdf-export-meta-pill');
+  const dlBtn = document.getElementById('btn-confirm-pdf-download');
+  const paper = appHooks.getPaperSpec();
+  const dimText = paper.id === 'a4' ? 'A4 (210×297 MM)' : 'SHORT BOND (8.5×11")';
+
+  syncPdfModalPaperButtons();
+  if (pill) pill.textContent = `${dimText} · RENDERING...`;
+  if (dlBtn) dlBtn.disabled = true;
+  if (stage) stage.innerHTML = `<div class="font-telemetry text-xs nos-muted py-12">BUILDING ${dimText} PDF...</div>`;
+
+  const JsPDFCtor = await loadJsPdfLazy();
+  if (seq !== pdfPreviewRenderSeq) return;
+
+  const doc = buildVectorPdfDoc(JsPDFCtor);
+  pendingExportPdfDoc = doc;
+  const pageCount = typeof doc.getNumberOfPages === 'function' ? doc.getNumberOfPages() : 1;
+
+  if (pill) {
+    pill.textContent = `${dimText} · ${pageCount} ${pageCount === 1 ? 'PAGE' : 'PAGES'}`;
+    pill.style.borderColor = pageCount > 1 ? '#D71921' : '';
+  }
+  if (dlBtn) dlBtn.disabled = false;
+  if (!stage) return;
+
+  // Render exact generated PDF pages via pdf.js canvas (works consistently on desktop & mobile)
+  try {
+    const pdfjsLib = await appHooks.loadPdfJsLazy();
+    if (seq !== pdfPreviewRenderSeq) return;
+    const pdfBytes = doc.output('arraybuffer');
+    const pdf = await pdfjsLib.getDocument({ data: pdfBytes }).promise;
+    if (seq !== pdfPreviewRenderSeq) return;
+
+    stage.innerHTML = '';
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const maxCssW = Math.max(260, Math.min(540, (stage.clientWidth || 560) - 32));
+
+    for (let p = 1; p <= pdf.numPages; p++) {
+      const page = await pdf.getPage(p);
+      if (seq !== pdfPreviewRenderSeq) return;
+      const baseVp = page.getViewport({ scale: 1 });
+      const cssScale = maxCssW / baseVp.width;
+      const renderVp = page.getViewport({ scale: cssScale * dpr });
+
+      const wrap = document.createElement('div');
+      wrap.className = 'flex flex-col items-center gap-1.5';
+
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(renderVp.width);
+      canvas.height = Math.round(renderVp.height);
+      canvas.style.width = `${Math.round(baseVp.width * cssScale)}px`;
+      canvas.style.height = `${Math.round(baseVp.height * cssScale)}px`;
+      canvas.style.background = '#ffffff';
+      canvas.style.border = '1px solid var(--border-hairline)';
+
+      const ctx = canvas.getContext('2d');
+      await page.render({ canvasContext: ctx, viewport: renderVp }).promise;
+      if (seq !== pdfPreviewRenderSeq) return;
+
+      const cap = document.createElement('span');
+      cap.className = 'font-telemetry text-[10px] nos-muted';
+      cap.textContent = `PAGE ${p} / ${pdf.numPages} · ${dimText}`;
+      wrap.appendChild(canvas);
+      wrap.appendChild(cap);
+      stage.appendChild(wrap);
+    }
+  } catch (previewErr) {
+    if (seq !== pdfPreviewRenderSeq) return;
+    // Aspect-ratio visual sheet fallback if pdf.js fails to load
+    const sheet = document.getElementById('resume-sheet');
+    const aspectW = paper.widthIn;
+    const aspectH = paper.heightIn;
+    const cardW = Math.max(260, Math.min(480, (stage.clientWidth || 520) - 32));
+    const cardH = Math.round(cardW * (aspectH / aspectW));
+    stage.innerHTML = `
+      <div class="relative overflow-hidden bg-white border nos-divider" style="width:${cardW}px;height:${cardH}px;">
+        <div style="transform:scale(${cardW / (aspectW * 96)});transform-origin:top left;width:${paper.cssWidth};min-height:${paper.cssHeight};padding:${appState.resumeData.styles.marginY}in ${appState.resumeData.styles.marginX}in;background:#fff;color:#000;font-family:${appState.resumeData.styles.fontFamily};font-size:${appState.resumeData.styles.fontSize}pt;line-height:${appState.resumeData.styles.lineHeight};box-sizing:border-box;">
+          ${sheet ? sheet.innerHTML : ''}
+        </div>
+      </div>
+      <span class="font-telemetry text-[10px] nos-muted">${dimText} · ${pageCount} ${pageCount === 1 ? 'PAGE' : 'PAGES'}</span>
+    `;
+  }
+}
+
 export async function exportPDF() {
   if (appHooks.isInlineEditing()) appHooks.finishInlineEdit(true);
-  const prevSel = appState.selectedTargetId;
-  appState.selectedTargetId = null;
-  appHooks.renderPreview();
-
-  const btn = document.getElementById('btn-export-pdf');
-  const prevHtml = btn ? btn.innerHTML : '';
-  if (btn) {
-    btn.disabled = true;
-    btn.textContent = 'BUILDING PDF...';
-  }
+  const modal = document.getElementById('pdf-export-modal');
+  if (!modal) return;
+  modal.classList.remove('hidden');
 
   try {
-    const JsPDFCtor = await loadJsPdfLazy();
-    const doc = buildVectorPdfDoc(JsPDFCtor);
-    const cleanName = (appState.resumeData.header.name || 'HireMoKo').trim().replace(/[^a-zA-Z0-9_-]+/g, '_');
-    doc.save(`${cleanName}_Resume.pdf`);
-    showToast('Downloaded ATS-clean PDF resume');
-    appHooks.maybeOpenPostExportCoffeeModal('PDF');
+    await refreshPdfExportPreview();
   } catch (err) {
+    closePdfExportModal();
     showToast('Offline or PDF generator unavailable — opening browser Print dialog');
     printResumeDialog();
-  } finally {
-    if (btn) {
-      btn.disabled = false;
-      btn.innerHTML = prevHtml;
-    }
-    appState.selectedTargetId = prevSel;
-    appHooks.renderPreview();
+  }
+}
+
+export async function setPdfExportPaperSize(size) {
+  appHooks.setPaperSize(size);
+  try {
+    await refreshPdfExportPreview();
+  } catch (err) {
+    closePdfExportModal();
+    printResumeDialog();
+  }
+}
+
+export function closePdfExportModal() {
+  pdfPreviewRenderSeq += 1;
+  pendingExportPdfDoc = null;
+  document.getElementById('pdf-export-modal')?.classList.add('hidden');
+}
+
+export async function confirmPdfDownload() {
+  try {
+    const doc = pendingExportPdfDoc || buildVectorPdfDoc(await loadJsPdfLazy());
+    const paper = appHooks.getPaperSpec();
+    const cleanName = (appState.resumeData.header.name || 'HireMoKo').trim().replace(/[^a-zA-Z0-9_-]+/g, '_');
+    doc.save(`${cleanName}_Resume.pdf`);
+    closePdfExportModal();
+    showToast(`Downloaded ${paper.label} PDF resume`);
+    appHooks.maybeOpenPostExportCoffeeModal('PDF');
+  } catch (err) {
+    closePdfExportModal();
+    showToast('Could not generate PDF file — opening browser Print dialog');
+    printResumeDialog();
   }
 }
 
@@ -450,6 +648,18 @@ export function buildDocxDocumentXml(photoAsset = null) {
     const borderXml = photoCfg.border !== false
       ? '<a:ln w="9525"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln>'
       : '';
+    const isStackedDocx = photoCfg.contactLayout === 'stacked';
+    const docxContactParagraphs = isStackedDocx && contactParts.length
+      ? contactParts.map((part, idx) => `
+            <w:p>
+              <w:pPr><w:jc w:val="left"/><w:spacing w:before="0" w:after="${idx === contactParts.length - 1 ? 0 : 20}"/></w:pPr>
+              <w:r><w:rPr><w:sz w:val="${Math.round(halfPt * 0.95)}"/></w:rPr><w:t>${xmlEsc(part)}</w:t></w:r>
+            </w:p>`).join('')
+      : `
+            <w:p>
+              <w:pPr><w:jc w:val="left"/><w:spacing w:before="0" w:after="0"/></w:pPr>
+              <w:r><w:rPr><w:sz w:val="${Math.round(halfPt * 0.95)}"/></w:rPr><w:t>${xmlEsc(contactParts.join(sep))}</w:t></w:r>
+            </w:p>`;
     body = `
       <w:tbl>
         <w:tblPr>
@@ -478,13 +688,9 @@ export function buildDocxDocumentXml(photoAsset = null) {
           <w:tc>
             <w:tcPr><w:tcW w:w="${textColTwips}" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>
             <w:p>
-              <w:pPr><w:jc w:val="left"/><w:spacing w:before="0" w:after="40"/></w:pPr>
+              <w:pPr><w:jc w:val="left"/><w:spacing w:before="0" w:after="${isStackedDocx ? 60 : 40}"/></w:pPr>
               <w:r><w:rPr><w:b/><w:sz w:val="${Math.round(halfPt * 1.65)}"/></w:rPr><w:t>${xmlEsc(h.name || 'JOHN DOE')}</w:t></w:r>
-            </w:p>
-            <w:p>
-              <w:pPr><w:jc w:val="left"/><w:spacing w:before="0" w:after="0"/></w:pPr>
-              <w:r><w:rPr><w:sz w:val="${Math.round(halfPt * 0.95)}"/></w:rPr><w:t>${xmlEsc(contactParts.join(sep))}</w:t></w:r>
-            </w:p>
+            </w:p>${docxContactParagraphs}
           </w:tc>
           <w:tc>
             <w:tcPr><w:tcW w:w="${photoColTwips}" w:type="dxa"/><w:vAlign w:val="top"/></w:tcPr>

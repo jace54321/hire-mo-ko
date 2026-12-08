@@ -56,16 +56,20 @@ export function renderPreview() {
   const photoCfg = appHooks.getNormalizedPhoto();
   const photoActive = appHooks.isPhotoActive();
   const photoDim = appHooks.getPhotoSpec().css;
+  const isStackedContact = photoActive && photoCfg.contactLayout === 'stacked';
   const contactSepMarkup = `<span aria-hidden="true" class="${showGhost && !(h.location || h.phone || h.email) ? 'ghost-hint' : ''}">${escapeHTML(sep)}</span>`;
+  const photoContactMarkup = isStackedContact
+    ? contactNodes.map(node => `<div style="line-height: 1.25;">${node}</div>`).join('')
+    : contactNodes.join(contactSepMarkup);
 
   let html = photoActive ? `
     <div id="preview-header" onclick="selectFromPreview('header')" class="preview-selectable ${appState.selectedTargetId === 'header' ? 'is-selected' : ''} harvard-header-photo-layout pb-1.5">
       <div class="flex-1 min-w-0 text-left">
-        <div data-inline="header-name" ondblclick="startInlineEdit(event, {kind:'header', field:'name'})" style="font-size: 1.85em; font-weight: 700; letter-spacing: 0.03em; line-height: 1.1; margin-bottom: 3pt;">
+        <div data-inline="header-name" ondblclick="startInlineEdit(event, {kind:'header', field:'name'})" style="font-size: 1.85em; font-weight: 700; letter-spacing: 0.03em; line-height: 1.1; margin-bottom: ${isStackedContact ? '4pt' : '3pt'};">
           ${h.name ? escapeHTML(h.name) : `<span class="ghost-hint">JOHN DOE</span>`}
         </div>
         <div style="font-size: 0.96em; line-height: 1.25;">
-          ${contactNodes.join(contactSepMarkup)}
+          ${photoContactMarkup}
         </div>
       </div>
       <img src="${escapeHTML(photoCfg.dataUrl)}" alt="Applicant ID photo" class="harvard-resume-photo" style="width:${photoDim};height:${photoDim};${photoCfg.border ? 'border:1px solid #000000;' : ''}" />

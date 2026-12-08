@@ -438,6 +438,21 @@
                 </div>
               </div>
 
+              <!-- Contact Details Arrangement (1-Line vs Return Address) -->
+              <div class="pt-3 border-t nos-divider">
+                <label class="block text-xs font-medium nos-text mb-1.5">Contact Details Layout</label>
+                <div class="grid grid-cols-2 gap-2">
+                  <button type="button" id="photo-contact-inline" onclick="setPhotoContactLayout('inline')" class="py-2 px-3 rounded-[5px] text-xs font-medium transition text-left">
+                    <div class="font-telemetry font-semibold uppercase">1-LINE INLINE</div>
+                    <div class="font-telemetry text-[11px] opacity-75">Joined with &bull; or |</div>
+                  </button>
+                  <button type="button" id="photo-contact-stacked" onclick="setPhotoContactLayout('stacked')" class="py-2 px-3 rounded-[5px] text-xs font-medium transition text-left">
+                    <div class="font-telemetry font-semibold uppercase">RETURN ADDRESS</div>
+                    <div class="font-telemetry text-[11px] opacity-75">1 detail per line</div>
+                  </button>
+                </div>
+              </div>
+
               <!-- Upload & Center-Crop Preview -->
               <div class="pt-3 border-t nos-divider">
                 <label class="block text-xs font-medium nos-text mb-2">Photo File (Auto Center-Cropped Square)</label>
@@ -827,6 +842,45 @@
         <button type="button" onclick="closeCoffeeModal()" class="nos-btn px-3.5 py-1.5 text-xs font-medium ml-auto">
           Maybe later
         </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Export PDF Preview & Paper Size Modal -->
+  <div id="pdf-export-modal" class="no-print hidden fixed inset-0 z-50 nos-modal-backdrop flex items-center justify-center p-4">
+    <div class="nos-modal max-w-3xl w-full p-5 max-h-[92vh] flex flex-col gap-3.5">
+      <div class="flex flex-wrap items-center justify-between gap-3 pb-2.5 border-b nos-divider shrink-0">
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="nos-dot-signal"></span>
+            <h3 class="font-dot text-sm font-bold nos-text">Export PDF Preview</h3>
+            <span id="pdf-export-meta-pill" class="font-telemetry text-[10px] px-2 py-0.5 rounded-full nos-btn nos-muted">PREPARING...</span>
+          </div>
+          <p class="text-xs nos-muted mt-0.5">Choose Short Bond or A4 and inspect the actual PDF before downloading.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <div class="nos-pill-group flex items-center p-0.5 font-telemetry text-[11px]">
+            <button type="button" id="pdf-modal-paper-letter" onclick="setPdfExportPaperSize('letter')" class="px-3 py-1 rounded-full font-medium transition">SHORT BOND</button>
+            <button type="button" id="pdf-modal-paper-a4" onclick="setPdfExportPaperSize('a4')" class="px-3 py-1 rounded-full font-medium transition">A4</button>
+          </div>
+          <button type="button" onclick="closePdfExportModal()" class="nos-btn w-7 h-7 flex items-center justify-center text-sm shrink-0">&times;</button>
+        </div>
+      </div>
+
+      <div id="pdf-export-preview-stage" class="workspace-canvas flex-1 min-h-[280px] overflow-y-auto rounded-[6px] border nos-divider p-4 flex flex-col items-center gap-4">
+        <div class="font-telemetry text-xs nos-muted py-12">RENDERING PDF PREVIEW...</div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t nos-divider shrink-0">
+        <button type="button" onclick="closePdfExportModal(); printResumeDialog();" class="nos-btn px-3 py-1.5 font-telemetry text-[11px] font-medium">
+          PRINT DIALOG
+        </button>
+        <div class="flex items-center gap-2 ml-auto">
+          <button type="button" onclick="closePdfExportModal()" class="nos-btn px-3.5 py-1.5 text-xs font-medium">Cancel</button>
+          <button type="button" id="btn-confirm-pdf-download" onclick="confirmPdfDownload()" class="nos-btn-signal px-4 py-1.5 font-telemetry text-xs font-semibold">
+            DOWNLOAD PDF &rarr;
+          </button>
+        </div>
       </div>
     </div>
   </div>

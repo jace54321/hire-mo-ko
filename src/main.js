@@ -44,6 +44,7 @@ import {
   setPhotoEnabled,
   setPhotoSize,
   setPhotoBorder,
+  setPhotoContactLayout,
   triggerPhotoFileInput,
   handlePhotoUpload,
   removePhoto
@@ -80,6 +81,11 @@ import {
   onSkillTagKeyDown,
   commitPendingSkillTag,
   removeSkillTag,
+  editSkillTag,
+  onEditSkillTagKeyDown,
+  commitEditSkillTag,
+  toggleSkillTextMode,
+  updateSkillItemsRaw,
   selectFromPreview,
   openSectionPickerModal,
   closeSectionPickerModal,
@@ -119,12 +125,16 @@ import {
 
 import {
   exportPDF,
+  setPdfExportPaperSize,
+  closePdfExportModal,
+  confirmPdfDownload,
   printResumeDialog,
   exportDOCX,
   exportJSON
 } from './features/export/export.js';
 
 import {
+  loadPdfJsLazy,
   setImportModalView,
   openJsonAiModal,
   closeJsonAiModal,
@@ -188,6 +198,8 @@ registerAppHooks({
   getNormalizedPhoto,
   getPhotoSpec,
   getPaperSpec,
+  setPaperSize,
+  loadPdfJsLazy,
   exportPDF,
   initTheme,
   initWelcomeModal,
@@ -222,6 +234,7 @@ Object.assign(window, {
   setPhotoEnabled,
   setPhotoSize,
   setPhotoBorder,
+  setPhotoContactLayout,
   triggerPhotoFileInput,
   handlePhotoUpload,
   removePhoto,
@@ -241,6 +254,11 @@ Object.assign(window, {
   onSkillTagKeyDown,
   commitPendingSkillTag,
   removeSkillTag,
+  editSkillTag,
+  onEditSkillTagKeyDown,
+  commitEditSkillTag,
+  toggleSkillTextMode,
+  updateSkillItemsRaw,
   selectFromPreview,
   openSectionPickerModal,
   closeSectionPickerModal,
@@ -277,6 +295,9 @@ Object.assign(window, {
   setEntryDateMode,
   onDatePickerChange,
   exportPDF,
+  setPdfExportPaperSize,
+  closePdfExportModal,
+  confirmPdfDownload,
   printResumeDialog,
   exportDOCX,
   exportJSON,
@@ -332,6 +353,7 @@ window.addEventListener('keydown', (e) => {
     closeClearModal();
     closeRenameModal();
     closeJsonAiModal();
+    closePdfExportModal();
     closeCoffeeModal();
     document.getElementById('resume-menu-dropdown')?.classList.add('hidden');
   }

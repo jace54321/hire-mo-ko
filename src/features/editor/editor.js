@@ -799,31 +799,75 @@ export function getSkillEditorCopy(sec) {
   };
 }
 
+const skillTextModeOverrides = new Map();
+let editingSkillTag = null; // { secId, skillId, tagIdx }
+
+export function isSkillRowTextMode(sk) {
+  if (skillTextModeOverrides.has(sk.id)) {
+    return skillTextModeOverrides.get(sk.id) === 'text';
+  }
+  const items = sk.items || '';
+  return items.length > 75 || /[.:]\s+[A-Za-z]/.test(items);
+}
+
+export function renderSkillTagsOrTextHtml(sec, sk) {
+  const copy = getSkillEditorCopy(sec);
+  if (isSkillRowTextMode(sk)) {
+    return `
+      <textarea rows="2" spellcheck="true"
+        oninput="updateSkillItemsRaw('${sec.id}', '${sk.id}', this.value); autoGrowTextarea(this)"
+        onfocus="autoGrowTextarea(this)"
+        placeholder="${escapeHTML(sec.template === 'certifications' ? 'Issuer, Credential ID, or description...' : 'Comma-separated skills or summary...')}"
+        class="nos-input bullet-textarea w-full px-2.5 py-1.5 text-xs leading-relaxed">${escapeHTML(sk.items)}</textarea>
+    `;
+  }
+
+  const tags = parseSkillTags(sk.items);
+  return `
+    <div id="skill-tags-${sk.id}" class="nos-input flex flex-wrap items-center gap-1.5 px-2 py-1.5">
+      ${tags.map((tag, tIdx) => {
+        const isEditingThis = editingSkillTag && editingSkillTag.skillId === sk.id && editingSkillTag.tagIdx === tIdx;
+        if (isEditingThis) {
+          return `
+            <input type="text" id="skill-tag-edit-${sk.id}-${tIdx}" value="${escapeHTML(tag)}"
+              onkeydown="onEditSkillTagKeyDown(event, '${sec.id}', '${sk.id}', ${tIdx})"
+              onblur="commitEditSkillTag(this, '${sec.id}', '${sk.id}', ${tIdx})"
+              class="nos-input px-2 py-0.5 text-xs min-w-[110px] !border-[var(--border-focus)]" />
+          `;
+        }
+        return `
+          <span class="nos-btn inline-flex items-center gap-1 px-2 py-0.5 text-xs">
+            <button type="button" onclick="editSkillTag('${sec.id}', '${sk.id}', ${tIdx})" title="Click to edit" class="text-left hover:underline cursor-text">${escapeHTML(tag)}</button>
+            <button type="button" onclick="removeSkillTag('${sec.id}', '${sk.id}', ${tIdx})" title="Remove" class="nos-muted hover:opacity-100 leading-none">&times;</button>
+          </span>
+        `;
+      }).join('')}
+      <input type="text" placeholder="${escapeHTML(copy.tagPlaceholder)}"
+        onkeydown="onSkillTagKeyDown(event, '${sec.id}', '${sk.id}')"
+        onblur="commitPendingSkillTag(this, '${sec.id}', '${sk.id}')"
+        class="flex-1 min-w-[140px] bg-transparent focus:outline-none text-xs nos-text py-0.5" />
+    </div>
+  `;
+}
+
 export function renderSkillsSectionEditorHtml(sec) {
   const copy = getSkillEditorCopy(sec);
   let html = renderColumnToggleBar(sec) + `<div class="space-y-2">`;
   (sec.skillsList || []).forEach(sk => {
     const isSkSel = appState.selectedTargetId === sk.id;
-    const tags = parseSkillTags(sk.items);
+    const textMode = isSkillRowTextMode(sk);
     html += `
       <div id="editor-card-${sk.id}" class="nos-subcard p-2.5 space-y-2 ${isSkSel ? '!border-[var(--border-focus)]' : ''}">
-        <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center justify-between gap-1.5">
           <input type="text" spellcheck="true" value="${escapeHTML(sk.category)}" oninput="updateSkillCategory('${sec.id}', '${sk.id}', this.value)"
             placeholder="${escapeHTML(copy.titlePlaceholder)}"
             class="nos-input flex-1 px-2.5 py-1 text-xs font-semibold" />
+          <button type="button" onclick="toggleSkillTextMode('${sec.id}', '${sk.id}')" title="Switch between clickable tags and direct full-text editing"
+            class="nos-btn px-2 py-1 font-telemetry text-[10px] shrink-0">${textMode ? 'TAGS' : 'TEXT'}</button>
           <button type="button" onclick="deleteSkill('${sec.id}', '${sk.id}')" title="Remove row" class="nos-btn-ghost px-1.5 text-sm leading-none">&times;</button>
         </div>
-        <div id="skill-tags-${sk.id}" class="nos-input flex flex-wrap items-center gap-1.5 px-2 py-1.5">
-          ${tags.map((tag, tIdx) => `
-            <span class="nos-btn inline-flex items-center gap-1 px-2 py-0.5 text-xs">
-              <span>${escapeHTML(tag)}</span>
-              <button type="button" onclick="removeSkillTag('${sec.id}', '${sk.id}', ${tIdx})" class="nos-muted hover:opacity-100 leading-none">&times;</button>
-            </span>
-          `).join('')}
-          <input type="text" placeholder="${escapeHTML(copy.tagPlaceholder)}"
-            onkeydown="onSkillTagKeyDown(event, '${sec.id}', '${sk.id}')"
-            onblur="commitPendingSkillTag(this, '${sec.id}', '${sk.id}')"
-            class="flex-1 min-w-[140px] bg-transparent focus:outline-none text-xs nos-text py-0.5" />
+        <div id="skill-editor-body-${sk.id}">
+          ${renderSkillTagsOrTextHtml(sec, sk)}
         </div>
       </div>
     `;
@@ -834,6 +878,73 @@ export function renderSkillsSectionEditorHtml(sec) {
     </button>
   </div>`;
   return html;
+}
+
+export function toggleSkillTextMode(secId, skillId) {
+  const sec = appState.resumeData.sections.find(s => s.id === secId);
+  const sk = sec?.skillsList?.find(x => x.id === skillId);
+  if (!sk) return;
+  editingSkillTag = null;
+  const nextMode = isSkillRowTextMode(sk) ? 'tags' : 'text';
+  skillTextModeOverrides.set(skillId, nextMode);
+  rerenderSkillTagsBox(secId, skillId, false);
+}
+
+export function updateSkillItemsRaw(secId, skillId, value) {
+  const sec = appState.resumeData.sections.find(s => s.id === secId);
+  const sk = sec?.skillsList?.find(x => x.id === skillId);
+  if (!sk) return;
+  const before = clone(appState.resumeData);
+  sk.items = value;
+  scheduleTypingSnapshot(before);
+  saveState();
+  appHooks.renderPreview();
+}
+
+export function editSkillTag(secId, skillId, tagIdx) {
+  editingSkillTag = { secId, skillId, tagIdx };
+  rerenderSkillTagsBox(secId, skillId, false);
+  requestAnimationFrame(() => {
+    const inp = document.getElementById(`skill-tag-edit-${skillId}-${tagIdx}`);
+    if (inp) {
+      inp.focus();
+      inp.select();
+    }
+  });
+}
+
+export function onEditSkillTagKeyDown(event, secId, skillId, tagIdx) {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    commitEditSkillTag(event.target, secId, skillId, tagIdx);
+  } else if (event.key === 'Escape') {
+    event.preventDefault();
+    editingSkillTag = null;
+    rerenderSkillTagsBox(secId, skillId, false);
+  }
+}
+
+export function commitEditSkillTag(input, secId, skillId, tagIdx) {
+  if (!editingSkillTag || editingSkillTag.skillId !== skillId || editingSkillTag.tagIdx !== tagIdx) return;
+  editingSkillTag = null;
+  const sec = appState.resumeData.sections.find(s => s.id === secId);
+  const sk = sec?.skillsList?.find(x => x.id === skillId);
+  if (!sk) return;
+
+  const val = (input.value || '').trim();
+  const tags = parseSkillTags(sk.items);
+  if (val !== (tags[tagIdx] || '')) {
+    pushUndoSnapshot();
+    if (!val) {
+      tags.splice(tagIdx, 1);
+    } else {
+      tags[tagIdx] = val;
+    }
+    sk.items = tags.join(', ');
+    saveState();
+    appHooks.renderPreview();
+  }
+  rerenderSkillTagsBox(secId, skillId, false);
 }
 
 export function onSkillTagKeyDown(event, secId, skillId) {
@@ -876,6 +987,7 @@ export function removeSkillTag(secId, skillId, tagIdx, refocus = false) {
   const sec = appState.resumeData.sections.find(s => s.id === secId);
   const sk = sec?.skillsList?.find(x => x.id === skillId);
   if (!sk) return;
+  editingSkillTag = null;
   pushUndoSnapshot();
   const tags = parseSkillTags(sk.items);
   tags.splice(tagIdx, 1);
@@ -888,23 +1000,19 @@ export function removeSkillTag(secId, skillId, tagIdx, refocus = false) {
 export function rerenderSkillTagsBox(secId, skillId, refocus = false) {
   const sec = appState.resumeData.sections.find(s => s.id === secId);
   const sk = sec?.skillsList?.find(x => x.id === skillId);
-  const box = document.getElementById(`skill-tags-${skillId}`);
-  if (!sk || !box) return;
-  const copy = getSkillEditorCopy(sec);
-  const tags = parseSkillTags(sk.items);
-  box.innerHTML = `
-    ${tags.map((tag, tIdx) => `
-      <span class="nos-btn inline-flex items-center gap-1 px-2 py-0.5 text-xs">
-        <span>${escapeHTML(tag)}</span>
-        <button type="button" onclick="removeSkillTag('${secId}', '${skillId}', ${tIdx})" class="nos-muted hover:opacity-100 leading-none">&times;</button>
-      </span>
-    `).join('')}
-    <input type="text" placeholder="${escapeHTML(copy.tagPlaceholder)}"
-      onkeydown="onSkillTagKeyDown(event, '${secId}', '${skillId}')"
-      onblur="commitPendingSkillTag(this, '${secId}', '${skillId}')"
-      class="flex-1 min-w-[140px] bg-transparent focus:outline-none text-xs nos-text py-0.5" />
-  `;
-  if (refocus) box.querySelector('input')?.focus();
+  const body = document.getElementById(`skill-editor-body-${skillId}`);
+  const card = document.getElementById(`editor-card-${skillId}`);
+  if (!sk || !body) return;
+  const textMode = isSkillRowTextMode(sk);
+  if (card) {
+    const modeBtn = card.querySelector('button[onclick^="toggleSkillTextMode"]');
+    if (modeBtn) modeBtn.textContent = textMode ? 'TAGS' : 'TEXT';
+  }
+  body.innerHTML = renderSkillTagsOrTextHtml(sec, sk);
+  if (refocus) {
+    if (textMode) body.querySelector('textarea')?.focus();
+    else body.querySelector('input')?.focus();
+  }
 }
 
 /**

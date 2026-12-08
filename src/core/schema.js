@@ -223,6 +223,7 @@ export const DEFAULT_PHOTO = {
   acknowledged: false,
   size: '1x1',
   border: true,
+  contactLayout: 'inline',
   dataUrl: ''
 };
 
@@ -429,6 +430,7 @@ export function validateAndMigrateResumeData(raw) {
     acknowledged: Boolean(rp.acknowledged),
     size: rp.size === '2x2' ? '2x2' : '1x1',
     border: rp.border !== false,
+    contactLayout: rp.contactLayout === 'stacked' ? 'stacked' : 'inline',
     dataUrl: validDataUrl
   };
 
