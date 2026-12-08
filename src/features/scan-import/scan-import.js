@@ -247,15 +247,28 @@ export async function extractLinesFromPdf(arrayBuffer) {
         if (it.isBold) boldChars += len;
         if (it.h > maxH) maxH = it.h;
       });
-      const cleaned = text.replace(/\s*\t\s*/g, '\t').trim();
+      let cleaned = text.replace(/\s*\t\s*/g, '\t').trim();
+      // Collapse Canva/Figma letter-spaced ALL-CAPS headings like "E D U C A T I O N" -> "EDUCATION"
+      if (/^(?:[A-Z]\s){3,}[A-Z](?:\s{2,}(?:[A-Z]\s){1,}[A-Z])*$/.test(cleaned)) {
+        cleaned = cleaned
+          .split(/\s{2,}/)
+          .map(w => w.replace(/\s+/g, ''))
+          .join(' ');
+      }
+      // Drop running page-number footers like "Page 1 of 2" or "1 / 2"
+      if (/^(?:page\s+\d+(?:\s+of\s+\d+)?|\d+\s*\/\s*\d+)$/i.test(cleaned)) {
+        return null;
+      }
+      const firstX = g.items.length ? g.items[0].x : 0;
       return {
         text: cleaned,
         fontSize: maxH || 10,
         isBold: totalChars > 0 && (boldChars / totalChars) >= 0.55,
         isBullet: false,
-        hasTab
+        hasTab,
+        xLeft: firstX
       };
-    }).filter(l => l.text);
+    }).filter(Boolean).filter(l => l.text);
   };
 
   for (let pNum = 1; pNum <= pdf.numPages; pNum++) {
@@ -263,7 +276,7 @@ export async function extractLinesFromPdf(arrayBuffer) {
     const vp = page.getViewport({ scale: 1 });
     const tc = await page.getTextContent();
     const styles = tc.styles || {};
-    const items = (tc.items || [])
+    const rawItems = (tc.items || [])
       .filter(it => it.str && it.str.trim())
       .map(it => {
         const x = it.transform?.[4] || 0;
@@ -274,6 +287,21 @@ export async function extractLinesFromPdf(arrayBuffer) {
         const isBold = /bold|black|heavy|semibold|demi|medi/i.test(fontName + ' ' + fam);
         return { str: it.str, x, y, w: it.width || 0, h, isBold };
       });
+
+    // Deduplicate overlapping faux-bold / shadow / OCR layer spans from Canva, Figma, Illustrator, Word
+    const items = [];
+    rawItems.forEach(it => {
+      const dup = items.find(existing =>
+        Math.abs(existing.x - it.x) <= 1.6 &&
+        Math.abs(existing.y - it.y) <= 1.6 &&
+        existing.str.trim() === it.str.trim()
+      );
+      if (dup) {
+        if (it.isBold) dup.isBold = true;
+      } else {
+        items.push(it);
+      }
+    });
 
     // Group by Y-row first to distinguish true 2-column layouts from 1-column resumes with split spans / right-aligned dates
     const ySorted = items.slice().sort((a, b) => (b.y - a.y) || (a.x - b.x));
@@ -290,7 +318,13 @@ export async function extractLinesFromPdf(arrayBuffer) {
 
     let detectedGutterX = null;
     const pageTopY = yRows.length ? yRows[0].y : vp.height;
-    const bodyRows = yRows.filter(r => (pageTopY - r.y) > 45); // ignore top centered name/contact banner
+    const bodyRows = yRows.filter(r => {
+      if ((pageTopY - r.y) > 35) return true;
+      const minX = Math.min(...r.items.map(it => it.x));
+      const maxX = Math.max(...r.items.map(it => it.x + (it.w || 0)));
+      // Keep top-row in bodyRows if it already sits in left sidebar; ignore centered/large top name banner
+      return minX < vp.width * 0.16 && maxX < vp.width * 0.45;
+    });
     for (let gxFrac = 0.30; gxFrac <= 0.48; gxFrac += 0.03) {
       const gx = vp.width * gxFrac;
       let bridgedRows = 0;
@@ -327,7 +361,7 @@ export async function extractLinesFromPdf(arrayBuffer) {
           }
         }
       });
-      if (bridgedRows === 0 && leftBodyRows >= 6 && rightBodyRows >= 8 && rightLongRows >= 5) {
+      if (bridgedRows === 0 && leftBodyRows >= 4 && rightBodyRows >= 4 && rightLongRows >= 2) {
         detectedGutterX = gx;
         break;
       }
@@ -338,11 +372,16 @@ export async function extractLinesFromPdf(arrayBuffer) {
       const topBannerItems = [];
       const leftItems = [];
       const rightItems = [];
+      // Rescue top name/title banner even on LinkedIn/Canva PDFs where Name sits at top of the right column
+      const maxTopFont = Math.max(0, ...yRows.filter(r => (pageTopY - r.y) <= 85).flatMap(r => r.items.map(it => it.h)));
       yRows.forEach(r => {
         const rowMinX = Math.min(...r.items.map(it => it.x));
         const rowMaxX = Math.max(...r.items.map(it => it.x + (it.w || 0)));
-        const isTopBanner = (pageTopY - r.y) <= 45 && ((rowMinX < gx && rowMaxX > gx) || rowMinX >= vp.width * 0.20);
-        if (isTopBanner) {
+        const rowMaxH = Math.max(...r.items.map(it => it.h));
+        const crossesGutter = rowMinX < gx && rowMaxX > gx;
+        const isTopCentered = (pageTopY - r.y) <= 45 && (crossesGutter || rowMinX >= vp.width * 0.20);
+        const isRightColTopName = pNum === 1 && (pageTopY - r.y) <= 65 && maxTopFont >= 13 && rowMinX >= gx && rowMaxH >= maxTopFont - 1.5;
+        if (isTopCentered || isRightColTopName) {
           topBannerItems.push(...r.items);
         } else {
           r.items.forEach(it => {
@@ -420,10 +459,13 @@ export async function extractLinesFromDocx(arrayBuffer) {
   pNodes.forEach(p => {
     const pPr = Array.from(p.children).find(c => c.localName === 'pPr');
     const hasNumPr = Boolean(pPr && Array.from(pPr.children).some(c => c.localName === 'numPr'));
+    const pStyleNode = pPr ? Array.from(pPr.children).find(c => c.localName === 'pStyle') : null;
+    const pStyleVal = pStyleNode ? (pStyleNode.getAttribute('w:val') || pStyleNode.getAttribute('val') || '') : '';
+    const isHeadingStyle = /heading|title|section/i.test(pStyleVal);
     let text = '';
     let boldChars = 0;
     let totalChars = 0;
-    let maxHalfPt = 21;
+    let maxHalfPt = isHeadingStyle ? 24 : 21;
     let hasTab = false;
 
     const walk = (node, activeBold, activeSz) => {
@@ -472,7 +514,7 @@ export async function extractLinesFromDocx(arrayBuffer) {
       lines.push({
         text: cleaned,
         fontSize: maxHalfPt / 2,
-        isBold: totalChars > 0 && (boldChars / totalChars) >= 0.55,
+        isBold: isHeadingStyle || (totalChars > 0 && (boldChars / totalChars) >= 0.55),
         isBullet: idx === 0 && hasNumPr,
         hasTab: cleaned.includes('\t') || hasTab
       });
@@ -501,17 +543,22 @@ export function extractLinesFromTxt(rawText) {
 }
 
 export const SECTION_HEADING_RULES = [
-  { template: 'education', patterns: [/^education$/i, /^academic\s+background$/i, /^academics$/i, /^educational\s+background$/i, /^qualifications$/i] },
-  { template: 'experience', patterns: [/^(?:work|professional|relevant|employment)\s+experience$/i, /^experience$/i, /^employment(?:\s+history)?$/i, /^work\s+history$/i, /^career\s+history$/i, /^internships?$/i] },
-  { template: 'project', patterns: [/^projects?(?:\s*[&/]\s*leadership)?$/i, /^(?:personal|academic|key)\s+projects?$/i, /^leadership(?:\s*[&/]\s*activities)?$/i, /^extracurricular(?:\s+activities)?$/i, /^activities$/i] },
-  { template: 'skills', patterns: [/^skills?(?:\s*[&/]\s*interests)?$/i, /^(?:technical|core)\s+(?:skills|competencies)$/i, /^tech(?:nical)?\s+stack$/i, /^tools\s*[&/]\s*technologies$/i, /^competencies$/i] },
-  { template: 'certifications', patterns: [/^(?:licenses?\s*[&/]\s*)?certifications?$/i, /^certificates?$/i, /^licenses?$/i, /^credentials$/i] },
-  { template: 'summary', patterns: [/^(?:professional\s+|career\s+|executive\s+)?summary$/i, /^(?:career\s+)?objective$/i, /^profile$/i, /^about(?:\s+me)?$/i] },
-  { template: 'bullets', patterns: [/^(?:honors|awards)(?:\s*[&/]\s*(?:awards|honors))?$/i, /^publications?$/i, /^volunteer(?:ing)?$/i, /^research$/i, /^interests$/i, /^languages$/i] }
+  { template: '__header_contact__', patterns: [/^contact(?:\s+(?:me|info|information|details))?$/i, /^personal\s+(?:details|info|information)$/i] },
+  { template: 'education', patterns: [/^education(?:\s*[&/]\s*training)?$/i, /^academic\s+(?:background|credentials)$/i, /^academics$/i, /^educational\s+background$/i, /^qualifications$/i] },
+  { template: 'experience', patterns: [/^(?:work|professional|relevant(?:\s+work)?|employment)\s+experience$/i, /^experience$/i, /^employment(?:\s+history)?$/i, /^work\s+history$/i, /^career\s+history$/i, /^professional\s+background$/i, /^internships?$/i] },
+  { template: 'project', patterns: [/^projects?(?:\s*[&/]\s*leadership)?$/i, /^(?:personal|academic|key|notable|selected|featured|software|capstone)\s+projects?$/i, /^leadership(?:\s+(?:experience|[&/]\s*activities))?$/i, /^extracurricular(?:\s+activities)?$/i, /^activities$/i, /^involvement$/i] },
+  { template: 'skills', patterns: [/^skills?(?:\s*[&/]\s*(?:interests|abilities|competencies))?$/i, /^(?:technical|core|key|hard|soft)\s+(?:skills|competencies|proficiencies)$/i, /^tech(?:nical)?\s+stack$/i, /^tools\s*[&/]\s*technologies$/i, /^(?:areas\s+of\s+)?expertise$/i, /^competencies$/i, /^top\s+skills$/i] },
+  { template: 'certifications', patterns: [/^(?:licenses?\s*[&/]\s*|professional\s+|training\s*[&/]\s*)?certifications?(?:\s*[&/]\s*licenses?)?$/i, /^certificates?$/i, /^licenses?$/i, /^credentials$/i] },
+  { template: 'summary', patterns: [/^(?:professional\s+|career\s+|executive\s+)?summary$/i, /^(?:career\s+)?objective$/i, /^(?:executive\s+|personal\s+|career\s+)?profile$/i, /^about(?:\s+me)?$/i] },
+  { template: 'bullets', patterns: [/^(?:honors|awards|accomplishments)(?:\s*[&/]\s*(?:awards|honors))?$/i, /^publications?$/i, /^volunteer(?:ing)?$/i, /^research$/i, /^interests$/i, /^languages$/i] }
 ];
 
 export function classifySectionHeading(lineObj, allowGeneric = true) {
-  const clean = (lineObj.text || '').replace(/\t/g, ' ').replace(/[:\-–—|]+$/, '').trim();
+  const clean = (lineObj.text || '')
+    .replace(/\t/g, ' ')
+    .replace(/\s*\((?:cont\.?|continued)\)\s*$/i, '')
+    .replace(/[:\-–—|]+$/, '')
+    .trim();
   if (!clean || clean.length > 52) return null;
   const words = clean.split(/\s+/);
   if (words.length > 5) return null;
@@ -532,26 +579,45 @@ export function classifySectionHeading(lineObj, allowGeneric = true) {
 }
 
 export function parseResumeLinesToData(rawLines) {
-  const BULLET_PREFIX_RX = /^\s*(?:[•●▪◦‣\-*]|\d+[.)])\s+/;
+  const BULLET_GLYPH_RX = /^\s*[\u2022\u2023\u2043\u2219\u00B7\u25A0-\u25FF\u2713-\u27BF\uE000-\uF8FF]\s*/;
+  const BULLET_ASCII_RX = /^\s*(?:[-*>–—]|\d+[.)])\s+/;
   const DATE_RANGE_RX = /(?:(?:\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?|Spring|Summer|Fall|Winter)\b\.?\s*\d{2,4})|(?:\b(?:19|20)\d{2}\b))(?:\s*(?:[-–—]|to)\s*(?:Present|Current|Now|Ongoing|Expected|(?:\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s*\d{2,4})|(?:\b(?:19|20)\d{2}\b)))?|\bExpected\s+[A-Za-z]+\s+\d{4}\b/i;
 
   const lines = rawLines.map(l => {
-    const isBullet = Boolean(l.isBullet || BULLET_PREFIX_RX.test(l.text));
-    const stripped = l.text.replace(BULLET_PREFIX_RX, '').trim();
+    const hasGlyphBullet = BULLET_GLYPH_RX.test(l.text);
+    const hasAsciiBullet = !hasGlyphBullet && BULLET_ASCII_RX.test(l.text);
+    const isBullet = Boolean(l.isBullet || hasGlyphBullet || hasAsciiBullet);
+    const stripped = hasGlyphBullet
+      ? l.text.replace(BULLET_GLYPH_RX, '').trim()
+      : (hasAsciiBullet ? l.text.replace(BULLET_ASCII_RX, '').trim() : l.text.trim());
     return { ...l, isBullet, cleanText: stripped };
   }).filter(l => l.cleanText);
 
-  // Partition into header block + sections
+  // Partition into header block + sections (merging repeated/continued headings cleanly)
   const headerLines = [];
   const rawSections = [];
   let currentSec = null;
+  let inContactSection = false;
 
   lines.forEach(l => {
     const heading = !l.isBullet ? classifySectionHeading(l, headerLines.length > 0) : null;
     if (heading) {
-      currentSec = { template: heading.template, title: heading.title, lines: [] };
-      rawSections.push(currentSec);
-    } else if (!currentSec) {
+      if (heading.template === '__header_contact__') {
+        inContactSection = true;
+        currentSec = null;
+        return;
+      }
+      inContactSection = false;
+      const existing = rawSections.find(s =>
+        s.template === heading.template && s.title === heading.title
+      );
+      if (existing) {
+        currentSec = existing;
+      } else {
+        currentSec = { template: heading.template, title: heading.title, lines: [] };
+        rawSections.push(currentSec);
+      }
+    } else if (inContactSection || !currentSec) {
       headerLines.push(l);
     } else {
       currentSec.lines.push(l);
@@ -578,7 +644,7 @@ export function parseResumeLinesToData(rawLines) {
   const EMAIL_RX = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
   const LINKEDIN_RX = /(?:https?:\/\/)?(?:www\.)?linkedin\.com\/in\/[^\s|•,;]+/i;
   const GITHUB_RX = /(?:https?:\/\/)?(?:www\.)?github\.com\/[^\s|•,;]+/i;
-  const URL_RX = /(?:https?:\/\/|www\.)[^\s|•,;]+/i;
+  const URL_RX = /(?:(?:https?:\/\/|www\.)[^\s|•,;]+|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:vercel\.app|netlify\.app|github\.io|pages\.dev|dev|io|me|app|co|org|net|com|ph)(?:\/[^\s|•,;]*)?)/i;
   const PHONE_RX = /(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{2,4}\)?[\s.-]?){2,3}\d{3,4}/;
 
   const nonContactCandidates = [];
@@ -651,24 +717,33 @@ export function parseResumeLinesToData(rawLines) {
       };
     }
 
+    const appendWrappedText = (prev, next) => (!prev ? next : (/-$/.test(prev) ? `${prev}${next}` : `${prev} ${next}`));
+
     if (sec.template === 'skills' || sec.template === 'certifications') {
       const skillsList = [];
+      const colonLimit = sec.template === 'certifications' ? 88 : 48;
       sec.lines.forEach((l, i) => {
         const t = l.cleanText.replace(/\t/g, ': ').trim();
         const colonIdx = t.indexOf(':');
-        if (colonIdx > 0 && colonIdx <= 48) {
+        const hasColonSplit = colonIdx > 0 && colonIdx <= colonLimit && !/[.!?]/.test(t.slice(0, colonIdx));
+        const hasDashSplit = !hasColonSplit && sec.template === 'certifications' && /\s+[—–]\s+/.test(t);
+
+        if (hasColonSplit) {
           skillsList.push({
             id: uid(`sk-${i}`),
             category: t.slice(0, colonIdx).trim(),
             items: t.slice(colonIdx + 1).trim()
           });
-        } else if (sec.template === 'certifications' && /\s+[—–]\s+/.test(t)) {
+        } else if (hasDashSplit) {
           const parts = t.split(/\s+[—–]\s+/);
           skillsList.push({
             id: uid(`sk-${i}`),
             category: parts[0].trim(),
             items: parts.slice(1).join(' — ').trim()
           });
+        } else if (!l.isBullet && !l.hasTab && !l.isBold && skillsList.length > 0) {
+          const prevRow = skillsList[skillsList.length - 1];
+          prevRow.items = appendWrappedText(prevRow.items, t);
         } else {
           skillsList.push({
             id: uid(`sk-${i}`),
@@ -688,19 +763,45 @@ export function parseResumeLinesToData(rawLines) {
     }
 
     if (sec.template === 'bullets') {
+      const mergedBullets = [];
+      sec.lines.forEach(l => {
+        const t = l.cleanText;
+        if (!l.isBullet && !l.hasTab && !l.isBold && mergedBullets.length > 0) {
+          const prev = mergedBullets[mergedBullets.length - 1];
+          if (!/[.!?]$/.test(prev) || /^[a-z(,0-9%]/.test(t)) {
+            mergedBullets[mergedBullets.length - 1] = appendWrappedText(prev, t);
+            return;
+          }
+        }
+        mergedBullets.push(t);
+      });
       return {
         id,
         template: 'bullets',
         title: sec.title,
         visible: true,
         columns: 1,
-        bullets: sec.lines.map(l => l.cleanText)
+        bullets: mergedBullets
       };
     }
 
     // education, experience, project
     const entries = [];
     let cur = null;
+    const xVals = sec.lines.map(l => l.xLeft).filter(x => typeof x === 'number' && x > 0);
+    const secBaseX = xVals.length ? Math.min(...xVals) : null;
+
+    const looksLikeBulletSentence = (lineObj) => {
+      const t = lineObj.cleanText;
+      if (lineObj.hasTab || DATE_RANGE_RX.test(t) || /\s\|\s/.test(t)) return false;
+      const isIndented = secBaseX !== null && typeof lineObj.xLeft === 'number' && lineObj.xLeft >= secBaseX + 8;
+      const firstWord = (t.split(/\s+/)[0] || '').replace(/[^a-zA-Z-]/g, '').toLowerCase();
+      const startsActionVerb = ACTION_VERBS.has(firstWord);
+      if (isIndented && !lineObj.isBold && (t.length >= 28 || startsActionVerb)) return true;
+      if (!lineObj.isBold && startsActionVerb && t.length >= 36) return true;
+      return false;
+    };
+
     sec.lines.forEach(l => {
       const t = l.cleanText;
       if (l.isBullet) {
@@ -716,9 +817,15 @@ export function parseResumeLinesToData(rawLines) {
       if (cur && cur.bullets.length > 0 && !l.hasTab && !l.isBold && !DATE_RANGE_RX.test(t)) {
         const prevBullet = cur.bullets[cur.bullets.length - 1];
         if (!/[.!?]$/.test(prevBullet) || /^[a-z(,0-9%]/.test(t)) {
-          cur.bullets[cur.bullets.length - 1] = `${prevBullet} ${t}`;
+          cur.bullets[cur.bullets.length - 1] = /-$/.test(prevBullet) ? `${prevBullet}${t}` : `${prevBullet} ${t}`;
           return;
         }
+      }
+
+      // If previous entry already has header+subtitle (or bullets) and this line looks like a bullet whose dot glyph was omitted by PDF, attach as a bullet
+      if (cur && (cur.bullets.length > 0 || cur.secondaryLeft || cur.secondaryRight) && looksLikeBulletSentence(l)) {
+        cur.bullets.push(t);
+        return;
       }
 
       const [left, right] = splitEntryPair(t);

@@ -37,6 +37,8 @@ export function renderPhotoPanel() {
   const btnBOff = document.getElementById('photo-border-off');
   const btn1x1 = document.getElementById('photo-size-1x1');
   const btn2x2 = document.getElementById('photo-size-2x2');
+  const btnContactInline = document.getElementById('photo-contact-inline');
+  const btnContactStacked = document.getElementById('photo-contact-stacked');
   const thumb = document.getElementById('photo-thumb-preview');
   const uploadBtn = document.getElementById('btn-photo-upload');
   const removeBtn = document.getElementById('btn-photo-remove');
@@ -54,6 +56,8 @@ export function renderPhotoPanel() {
   if (btnBOff) btnBOff.disabled = locked;
   if (btn1x1) btn1x1.disabled = locked;
   if (btn2x2) btn2x2.disabled = locked;
+  if (btnContactInline) btnContactInline.disabled = locked;
+  if (btnContactStacked) btnContactStacked.disabled = locked;
   if (uploadBtn) {
     uploadBtn.disabled = locked;
     uploadBtn.textContent = p.dataUrl ? 'REPLACE PHOTO' : 'UPLOAD PHOTO';
@@ -70,6 +74,11 @@ export function renderPhotoPanel() {
   if (btn1x1 && btn2x2) {
     btn1x1.className = `py-2 px-3 rounded-[5px] text-xs font-medium transition text-left ${p.size !== '2x2' ? 'nos-btn-active' : 'nos-btn'}`;
     btn2x2.className = `py-2 px-3 rounded-[5px] text-xs font-medium transition text-left ${p.size === '2x2' ? 'nos-btn-active' : 'nos-btn'}`;
+  }
+  if (btnContactInline && btnContactStacked) {
+    const isStacked = p.contactLayout === 'stacked';
+    btnContactInline.className = `py-2 px-3 rounded-[5px] text-xs font-medium transition text-left ${!isStacked ? 'nos-btn-active' : 'nos-btn'}`;
+    btnContactStacked.className = `py-2 px-3 rounded-[5px] text-xs font-medium transition text-left ${isStacked ? 'nos-btn-active' : 'nos-btn'}`;
   }
   if (thumb) {
     thumb.innerHTML = p.dataUrl
@@ -143,6 +152,17 @@ export function setPhotoBorder(border) {
   saveState();
   renderPhotoPanel();
   appHooks.renderPreview();
+}
+
+export function setPhotoContactLayout(layout) {
+  const p = getNormalizedPhoto();
+  if (!p.acknowledged) return;
+  pushUndoSnapshot();
+  p.contactLayout = layout === 'stacked' ? 'stacked' : 'inline';
+  saveState();
+  renderPhotoPanel();
+  appHooks.renderPreview();
+  appHooks.checkPageOverflow();
 }
 
 export function triggerPhotoFileInput() {
